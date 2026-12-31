@@ -1,4 +1,4 @@
-// Chamada pela fila: acompanha o ônibus e envia a notificação na hora de sair.
+// Chamada pela fila: acompanha o ônibus e envia a notificação na hora de sair ou de descer.
 import { sendNotification } from 'web-push';
 import { load } from '../lib/gps.js';
 import { passo } from '../lib/acompanha.js';
