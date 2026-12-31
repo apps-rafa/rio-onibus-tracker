@@ -8,6 +8,8 @@ const LS = {
 };
 const norm = s => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Prende artigos e preposições à palavra seguinte, para a linha não terminar neles
+const nb = s => String(s ?? '').replace(/(?<=^|\s)(a|o|as|os|e|ou|de|da|do|das|dos|em|na|no|nas|nos|num|numa|um|uma|com|para|por|pela|pelo|que|→)\s+/gi, '$1\u00a0');
 function dist(a, b, c, d) { // metros
   const R = 6371000, t = Math.PI / 180, x = (d - b) * t * Math.cos((a + c) / 2 * t), y = (c - a) * t;
   return Math.sqrt(x * x + y * y) * R;
@@ -191,20 +193,22 @@ async function mostrarLinha(id, enquadrar) {
   if (nova) $('#chips').lastElementChild?.scrollIntoView({ block: 'nearest' });
   const d = await dadosLinha(id);
   desenhaLinha(d); aplicaVisibilidade(id); renderOnibus();
+  if (S.selLinha === id) renderSheet();
   await atualizaGps();
   if (S.sel.includes(id) && (enquadrar || !linhaNaTela(id))) enquadrarLinha(id);
 }
 function esconderLinha(id) {
   S.sel = S.sel.filter(x => x !== id);
+  if (linhaDoPainel() === id) fecharSheet();
   aplicaVisibilidade(id); renderOnibus(); renderChips(); renderStatus(); salvaHash();
 }
+const linhaDoPainel = () => S.selLinha || S.selStop?.linha || (S.selBus && S.onibus.find(b => b.id === S.selBus)?.r) || null;
 function removerLinha(id) {
   S.sel = S.sel.filter(x => x !== id);
   S.lista = S.lista.filter(x => x !== id);
   delete cores[id]; delete S.dir[id];
   const c = S.camadas.get(id); if (c) { c.rota.remove(); c.pontos.remove(); S.camadas.delete(id); }
-  if (S.selBus && S.onibus.find(b => b.id === S.selBus)?.r === id) { S.selBus = null; S.seguir = null; fecharSheet(); }
-  if (S.selStop?.linha === id) fecharSheet();
+  if (linhaDoPainel() === id) fecharSheet();
   S.onibus = S.onibus.filter(b => b.r !== id);
   renderOnibus(); renderChips(); renderStatus(); salvaHash();
 }
@@ -225,18 +229,19 @@ function limitesLinha(id) {
   const bs = S.onibus.filter(b => b.r === id).map(b => [b.lat, b.lon]);
   return bs.length ? L.latLngBounds(bs) : null;
 }
+const margemBaixo = () => $('#sheet').hidden ? 200 : Math.max(200, $('#sheet').offsetHeight + 70);
 function linhaNaTela(id) { const b = limitesLinha(id); return !b || map.getBounds().intersects(b); }
 function enquadrarLinha(id) {
   const c = S.camadas.get(id);
   const bounds = c && c.rota.getLayers().length ? L.featureGroup(c.rota.getLayers()).getBounds() : null;
   const bs = S.onibus.filter(b => b.r === id).map(b => [b.lat, b.lon]);
-  if (bounds && bounds.isValid()) map.fitBounds(bounds, { padding: [30, 30], paddingTopLeft: [20, 130], paddingBottomRight: [20, 200] });
-  else if (bs.length) map.fitBounds(bs, { padding: [40, 40], paddingTopLeft: [20, 130], paddingBottomRight: [20, 200], maxZoom: 15 });
+  if (bounds && bounds.isValid()) map.fitBounds(bounds, { padding: [30, 30], paddingTopLeft: [20, 130], paddingBottomRight: [20, margemBaixo()] });
+  else if (bs.length) map.fitBounds(bs, { padding: [40, 40], paddingTopLeft: [20, 130], paddingBottomRight: [20, margemBaixo()], maxZoom: 15 });
 }
 function enquadrarTudo() {
   const ls = [];
   S.camadas.forEach((c, id) => { if (S.sel.includes(id)) c.rota.eachLayer(l => ls.push(l)); });
-  if (ls.length) map.fitBounds(L.featureGroup(ls).getBounds(), { padding: [30, 30], paddingTopLeft: [20, 130], paddingBottomRight: [20, 200] });
+  if (ls.length) map.fitBounds(L.featureGroup(ls).getBounds(), { padding: [30, 30], paddingTopLeft: [20, 130], paddingBottomRight: [20, margemBaixo()] });
 }
 
 function renderChips() {
@@ -255,7 +260,7 @@ function renderChips() {
 }
 $('#chips').addEventListener('click', e => {
   const m = e.target.closest('[data-mais]');
-  if (m) { const id = m.dataset.mais; if (S.sel.includes(id)) enquadrarLinha(id); else mostrarLinha(id, true); abrirLinha(id); return; }
+  if (m) { const id = m.dataset.mais; abrirLinha(id); if (S.sel.includes(id)) enquadrarLinha(id); else mostrarLinha(id, true); return; }
   const c = e.target.closest('[data-chip]');
   if (!c) return;
   const id = c.dataset.chip;
@@ -406,7 +411,7 @@ function abrirBus(id) { S.selBus = id; S.selStop = null; S.selLinha = null; rend
 function abrirLinha(id) { S.selLinha = id; S.selBus = null; S.selStop = null; S.seguir = null; renderOnibus(); renderSheet(); }
 function abrirPonto(linha, d, i) { S.selStop = { linha, d, i }; S.selBus = null; S.selLinha = null; S.seguir = null; renderOnibus(); renderSheet(); }
 function fecharSheet() {
-  $('#sheet').hidden = true; document.body.classList.remove('sheet-open');
+  $('#sheet').hidden = true; ajustaPainel();
   S.selBus = null; S.selStop = null; S.selLinha = null; S.seguir = null; renderOnibus(); salvaHash();
 }
 function headsign(rid, d) {
@@ -460,24 +465,28 @@ function renderSheet() {
       html = `<div class="sh-head"><span class="badge" style="background:${esc(l.cor)};color:${esc(l.tc)}">${esc(l.n)}</span>
         <div><div class="sh-title">${esc(l.nome)}</div><div class="sh-sub">${ns(null)} ônibus rodando${l.desc ? ' · antiga ' + esc(l.desc) : ''}</div></div>
         <button class="sh-close" data-a="fechar">✕</button></div>
-        ${dd?.dirs?.length ? `<div class="seg">
-          <button data-dir="" class="${f == null ? 'on' : ''}">Ambos</button>
-          ${dd.dirs.map(x => `<button data-dir="${x.d}" class="${f === x.d ? 'on' : ''}">→ ${esc(x.h)} (${ns(x.d)})</button>`).join('')}
-        </div>` : '<p class="sh-sub" style="margin-top:10px">Esta linha aparece no GPS mas ainda não tem itinerário publicado pela prefeitura.</p>'}
-        <p class="nota">Toque num ponto do trajeto para ver os próximos ônibus. Toque num ônibus para ver detalhes e seguir.</p>
+        ${dd?.dirs?.length > 1 ? `<div class="seg">
+          ${dd.dirs.map(x => { const on = f == null || f === x.d; return `<button data-dir="${x.d}" class="${on ? 'on' : ''}" aria-pressed="${on}">${esc(nb('→ ' + x.h))}\u00a0(${ns(x.d)})</button>`; }).join('')}
+        </div>` : dd?.dirs?.length ? `<p class="sh-sub" style="margin-top:10px">${esc(nb('→ ' + dd.dirs[0].h))}</p>` : !dd ? '' : '<p class="sh-sub" style="margin-top:10px">Esta linha aparece no GPS mas ainda não tem itinerário publicado pela prefeitura.</p>'}
+        <p class="nota">${nb('Toque num ponto do trajeto para ver os próximos ônibus. Toque num ônibus para ver detalhes e seguir.')}</p>
         <div class="acts"><button class="btn" data-a="remover">Remover da lista</button></div>`;
     }
   }
   if (!html) { fecharSheet(); return; }
   body.innerHTML = html;
-  $('#sheet').hidden = false; document.body.classList.add('sheet-open');
+  $('#sheet').hidden = false; ajustaPainel();
 }
+// O painel empurra para cima os chips, os botões e o aviso (ver --painel no CSS)
+function ajustaPainel() { document.documentElement.style.setProperty('--painel', $('#sheet').offsetHeight + 'px'); }
+new ResizeObserver(ajustaPainel).observe($('#sheet')); // giro da tela e quebras de texto
 $('#sheet').addEventListener('click', e => {
   const a = e.target.closest('[data-a]')?.dataset.a;
   const dbtn = e.target.closest('[data-dir]');
   if (dbtn) {
-    const id = S.selLinha; const v = dbtn.dataset.dir;
-    if (v === '') delete S.dir[id]; else S.dir[id] = +v;
+    // Cada sentido liga e desliga sozinho. Sem S.dir, os dois estão ligados.
+    // Um sempre fica ligado: desligar o único ativo passa para o outro.
+    const id = S.selLinha, v = +dbtn.dataset.dir;
+    if (S.dir[id] == null || S.dir[id] === v) S.dir[id] = 1 - v; else delete S.dir[id];
     aplicaVisibilidade(id); renderOnibus(); renderChips(); renderStatus(); renderSheet(); salvaEstado(); return;
   }
   if (a === 'fechar') fecharSheet();
@@ -530,18 +539,35 @@ $('#camadas').addEventListener('change', () => {
   renderOnibus(); renderChips(); renderStatus();
 });
 let eu = null, watch = null;
-$('#btnLocal').addEventListener('click', () => {
-  if (!navigator.geolocation) return alert('Localização não disponível neste aparelho.');
-  if (eu) map.setView(eu.getLatLng(), Math.max(map.getZoom(), 16));
+// Liga sozinha ao abrir o app; pelo botão, também centraliza e avisa se não der
+function ligaLocal(peloBotao) {
+  if (!navigator.geolocation) { if (peloBotao) alert('Localização não disponível neste aparelho.'); return; }
   if (watch != null) return;
-  $('#btnLocal').classList.add('on');
   let primeira = true;
   watch = navigator.geolocation.watchPosition(p => {
     const ll = [p.coords.latitude, p.coords.longitude];
-    if (!eu) eu = L.marker(ll, { icon: L.divIcon({ className: '', html: '<div class="me"></div>', iconSize: [16, 16], iconAnchor: [8, 8] }), zIndexOffset: 2000 }).addTo(map);
+    if (!eu) eu = L.marker(ll, { icon: L.divIcon({ className: '', html: '<div class="me"></div>', iconSize: [16, 16], iconAnchor: [8, 8] }), interactive: false, zIndexOffset: 2000 }).addTo(map);
     else eu.setLatLng(ll);
-    if (primeira) { map.setView(ll, 16); primeira = false; }
-  }, () => { $('#btnLocal').classList.remove('on'); watch = null; alert('Não consegui pegar sua localização.'); }, { enableHighAccuracy: true });
+    $('#btnLocal').classList.add('on');
+    if (primeira && (peloBotao || !S.sel.length)) map.setView(ll, peloBotao ? 16 : 15);
+    primeira = false;
+  }, e => {
+    // Sem sinal por um instante: continua tentando. Só desiste se a permissão foi negada.
+    if (e.code === e.PERMISSION_DENIED) {
+      navigator.geolocation.clearWatch(watch); watch = null;
+      if (eu) { eu.remove(); eu = null; }
+      $('#btnLocal').classList.remove('on');
+    }
+    if (peloBotao && !eu) alert(e.code === e.PERMISSION_DENIED
+      ? 'A localização está bloqueada. Libere nas permissões do navegador ou do app.'
+      : 'Não consegui pegar sua localização.');
+    peloBotao = false;
+  }, { enableHighAccuracy: true });
+}
+$('#btnLocal').addEventListener('click', () => {
+  if (eu) { map.setView(eu.getLatLng(), Math.max(map.getZoom(), 16)); return; }
+  if (watch != null) { navigator.geolocation.clearWatch(watch); watch = null; }
+  ligaLocal(true);
 });
 
 /* ---------- lista guardada no aparelho ---------- */
@@ -572,9 +598,9 @@ function leHash() {
 (async function init() {
   await carregaLinhas();
   const h = leHash(), ligadas = leEstado();
-  carregaAtivas();
-  // Um link compartilhado manda no que aparece; sem link, volta como estava
   const abrir = h.l.length ? h.l : ligadas;
+  carregaAtivas(); ligaLocal(false);
+  // Um link compartilhado manda no que aparece; sem link, volta como estava
   if (abrir.length) {
     await definirSelecao(abrir, !h.b);
     if (h.b) { abrirBus(h.b); S.seguir = h.b; const b = S.onibus.find(x => x.id === h.b); if (b) map.setView([b.lat, b.lon], 16); renderSheet(); }
