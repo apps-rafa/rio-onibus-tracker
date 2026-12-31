@@ -229,7 +229,6 @@ function renderChips() {
   const salvo = S.salvas.some(s => [...s.ids].sort().join(',') === [...S.sel].sort().join(','));
   $('#btnSalvar').hidden = !S.sel.length;
   $('#btnSalvar').classList.toggle('on', salvo);
-  $('#vazio').hidden = S.sel.length > 0;
 }
 $('#chips').addEventListener('click', e => {
   const x = e.target.closest('[data-x]');
