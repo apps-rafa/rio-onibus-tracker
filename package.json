@@ -2,7 +2,15 @@
   "name": "to-no-ponto",
   "private": true,
   "type": "module",
-  "scripts": { "build": "node scripts/build.mjs" },
-  "dependencies": { "fflate": "^0.8.2" },
-  "engines": { "node": ">=20" }
+  "scripts": {
+    "build": "node scripts/build.mjs"
+  },
+  "dependencies": {
+    "@vercel/queue": "^0.12.1",
+    "fflate": "^0.8.2",
+    "web-push": "^4.0.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
 }
