@@ -18,11 +18,15 @@ svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-lin
 .icon-btn{border:0;background:none;width:40px;height:40px;border-radius:10px;display:grid;place-items:center}
 .icon-btn svg{width:22px;height:22px}
 .icon-btn.on svg{fill:#f59e0b;stroke:#f59e0b}
-#chips{display:flex;gap:6px;overflow-x:auto;padding:8px 2px 2px;scrollbar-width:none}
+#chips{position:fixed;left:6px;bottom:calc(52px + var(--safe-bot));z-index:900;display:flex;flex-direction:column-reverse;align-items:flex-start;gap:8px;max-height:min(290px,50vh);overflow-y:auto;overscroll-behavior:contain;padding:4px;scrollbar-width:none}
 #chips::-webkit-scrollbar{display:none}
-.chip{display:flex;align-items:center;gap:6px;border:0;border-radius:999px;padding:6px 6px 6px 12px;font-weight:700;font-size:14px;box-shadow:var(--shadow);white-space:nowrap}
-.chip .x{width:22px;height:22px;border-radius:50%;background:rgba(0,0,0,.18);display:grid;place-items:center;font-size:13px;line-height:1}
+#chips:empty,body.sheet-open #chips{display:none}
+.chip{display:flex;flex:none;border-radius:999px;background:var(--c);color:var(--t);box-shadow:var(--shadow);border:2px solid var(--c);overflow:hidden}
+.chip button{border:0;background:none;height:40px;font-weight:700;font-size:15px;touch-action:manipulation}
+.chip .liga{display:flex;align-items:center;gap:7px;padding:0 6px 0 14px;min-width:56px;white-space:nowrap}
+.chip .mais{width:36px;font-size:18px;opacity:.8}
 .chip .cnt{font-weight:500;opacity:.85;font-size:12px}
+.chip.off{background:var(--bg);color:var(--muted)}
 #sugestoes{margin-top:8px;background:var(--bg);border-radius:var(--r);box-shadow:var(--shadow);max-height:60vh;overflow:auto}
 .sug{display:flex;align-items:center;gap:12px;padding:11px 14px;border-bottom:1px solid var(--line);width:100%;background:none;border-left:0;border-right:0;border-top:0;text-align:left}
 .sug:last-child{border-bottom:0}
@@ -57,6 +61,7 @@ body.sheet-open #fabs{display:none}
 .cell b{display:block;font-size:16px}
 .cell span{font-size:11px;color:var(--muted)}
 .acts{display:flex;gap:8px}
+.nota + .acts{margin-top:12px}
 .btn{flex:1;border:0;border-radius:12px;padding:12px;font-weight:700;font-size:14px;background:#f1f5f9;display:flex;align-items:center;justify-content:center;gap:8px}
 .btn svg{width:18px;height:18px}
 .btn.pri{background:var(--ink);color:#fff}
