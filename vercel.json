@@ -2,7 +2,14 @@
   "buildCommand": "node scripts/build.mjs",
   "outputDirectory": "public",
   "regions": ["gru1"],
-  "functions": { "api/gps.js": { "maxDuration": 15 } },
+  "functions": {
+    "api/gps.js": { "maxDuration": 15 },
+    "api/aviso.js": { "maxDuration": 15 },
+    "api/acompanha.js": {
+      "maxDuration": 30,
+      "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "aviso-saida", "retryAfterSeconds": 10 }]
+    }
+  },
   "headers": [
     { "source": "/data/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] },
     { "source": "/sw.js", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] }

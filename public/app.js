@@ -1,6 +1,7 @@
 'use strict';
 /* Tô no Ponto — ônibus e BRT do Rio em tempo real. Dados: SMTR/Prefeitura do Rio. */
 
+const { FOLGA, agora, semSinal, dist, anota, textos } = Previsao; // previsao.js, também usado no servidor
 const $ = s => document.querySelector(s);
 const LS = {
   get(k, d) { try { const v = localStorage.getItem('tnp.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -10,13 +11,7 @@ const norm = s => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // Prende artigos e preposições à palavra seguinte, para a linha não terminar neles
 const nb = s => String(s ?? '').replace(/(?<=^|\s)(a|o|as|os|e|ou|de|da|do|das|dos|em|na|no|nas|nos|num|numa|um|uma|com|para|por|pela|pelo|que|→)\s+/gi, '$1\u00a0');
-function dist(a, b, c, d) { // metros
-  const R = 6371000, t = Math.PI / 180, x = (d - b) * t * Math.cos((a + c) / 2 * t), y = (c - a) * t;
-  return Math.sqrt(x * x + y * y) * R;
-}
-const SEM_SINAL = 180; // s sem atualizar = sem sinal
 const INTERVALO = 20000;
-const VEL_MEDIA = 15; // km/h para estimativas
 // Cores vivas, uma por linha no mapa (as cores oficiais costumam ser cinza ou repetidas)
 const PALETA = ['#FF1744', '#2979FF', '#00C853', '#FF9100', '#D500F9', '#00B8D4', '#F50057', '#AEEA00'];
 const TEXTO_ESCURO = new Set(['#AEEA00']);
@@ -324,7 +319,7 @@ async function atualizaGps() {
   if (!ids.length) { renderStatus(); return; }
   carregando = buscaGps(ids);
   try { await carregando; } finally { carregando = null; }
-  guardaTrilha(); checaAviso();
+  guardaTrilha(); await jaAvisado(); checaAviso();
   renderOnibus(); renderChips(); renderStatus();
   if (!$('#sheet').hidden) renderSheet();
 }
@@ -354,8 +349,6 @@ function agenda() {
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) atualizaGps(); });
 
-const agora = () => Date.now() / 1000;
-const semSinal = b => !b.ts || agora() - b.ts > SEM_SINAL;
 const visivel = b => (S.opt.semSinal || !semSinal(b)) && sentidoOk(b.r)(b.d);
 function idade(ts) {
   if (!ts) return '—';
@@ -514,38 +507,10 @@ $('#sheet').addEventListener('click', e => {
   if (a === 'share') compartilhar();
 });
 
-// Ritmo do ônibus: média entre o que ele andou nos últimos minutos e a velocidade padrão
 function guardaTrilha() {
-  for (const b of S.onibus) {
-    if (!b.ts) continue;
-    const t = S.trilha.get(b.id) || [];
-    if (!t.length || b.ts > t[t.length - 1].ts) t.push({ ts: b.ts, lat: b.lat, lon: b.lon });
-    while (t.length && b.ts - t[0].ts > 600) t.shift();
-    S.trilha.set(b.id, t);
-  }
+  for (const b of S.onibus) S.trilha.set(b.id, anota(S.trilha.get(b.id) || [], b));
 }
-function ritmo(b) {
-  const t = S.trilha.get(b.id) || [];
-  const seg = t.length > 1 ? t[t.length - 1].ts - t[0].ts : 0;
-  if (seg < 120) return VEL_MEDIA;
-  let m = 0;
-  for (let k = 1; k < t.length; k++) { const x = dist(t[k - 1].lat, t[k - 1].lon, t[k].lat, t[k].lon); if (x > 20) m += x; }
-  return (Math.min(45, Math.max(5, m / seg * 3.6)) + VEL_MEDIA) / 2;
-}
-// Distância e tempo do ônibus até o ponto i. null se já passou, está sem sinal ou fora do trajeto.
-function chegada(b, st, i) {
-  if (semSinal(b)) return null;
-  let best = -1, bd = Infinity;
-  for (let k = 0; k <= i; k++) { const x = dist(b.lat, b.lon, st[k][2], st[k][3]); if (x < bd) { bd = x; best = k; } }
-  if (best < 0 || bd > 800) return null;
-  // mais perto de um dos pontos seguintes = já passou
-  if (best === i) for (let k = i + 1; k < st.length && k <= i + 6; k++) if (dist(b.lat, b.lon, st[k][2], st[k][3]) < bd) return null;
-  if (best === i && i + 1 < st.length && dist(b.lat, b.lon, st[i + 1][2], st[i + 1][3]) < dist(st[i][2], st[i][3], st[i + 1][2], st[i + 1][3])) return null;
-  let m = bd;
-  for (let k = best + 1; k <= i; k++) m += dist(st[k - 1][2], st[k - 1][3], st[k][2], st[k][3]);
-  const min = m / 1000 / ritmo(b) * 60 - Math.max(0, agora() - b.ts) / 60;
-  return { b, m, pontos: i - best, min: Math.max(1, Math.round(min)) };
-}
+const chegada = (b, st, i) => Previsao.chegada(b, st, i, S.trilha.get(b.id));
 function proximos(linha, d, i) {
   const st = S.dados.get(linha).dirs.find(x => x.d === d).stops;
   return S.onibus.filter(b => b.r === linha && (b.d == null || b.d === d))
@@ -553,7 +518,6 @@ function proximos(linha, d, i) {
 }
 
 /* ---------- ponto mais perto e aviso de saída ---------- */
-const FOLGA = 3; // min de sobra no ponto
 const LONGE = 3000; // m: além disso, não faz sentido ir a pé
 const nomePonto = s => String(s || '').replace(/^BRS[^:]*:\s*/, '');
 const metrosAte = s => { const p = eu.getLatLng(); return dist(p.lat, p.lng, s[2], s[3]); };
@@ -596,27 +560,72 @@ function htmlTempo(linha, d, b, comSentido) {
 
 let trava = null, som = null;
 async function telaAcesa() {
-  // Com a tela apagada o celular pausa o app, então ela fica acesa enquanto o aviso estiver ligado
-  if (!S.aviso || document.hidden || trava || !navigator.wakeLock) return;
+  // Sem o acompanhamento no servidor, o aviso depende do app aberto: mantém a tela acesa
+  if (!S.aviso || S.aviso.servidor || document.hidden || trava || !navigator.wakeLock) return;
   try { trava = await navigator.wakeLock.request('screen'); trava.addEventListener('release', () => { trava = null; }); } catch {}
-  if (!S.aviso) trava?.release();
+  if (!S.aviso || S.aviso.servidor) trava?.release();
 }
 document.addEventListener('visibilitychange', telaAcesa);
+
+// Acompanhamento no servidor: funciona com o app fechado. Cada aviso cria a própria chave,
+// e desligar é cancelar a inscrição (o envio seguinte não chega a ninguém).
+const comPrazo = (p, ms) => Promise.race([p, new Promise((_, n) => setTimeout(() => n(new Error('demorou')), ms))]);
+const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+async function desligaServidor() {
+  try { const r = await navigator.serviceWorker?.getRegistration(); await (await r?.pushManager?.getSubscription())?.unsubscribe(); } catch {}
+}
+async function ligaServidor(a) {
+  const reg = await comPrazo(navigator.serviceWorker.ready, 5000);
+  await (await reg.pushManager.getSubscription())?.unsubscribe();
+  const par = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  const publica = await crypto.subtle.exportKey('raw', par.publicKey);
+  const { d: privada } = await crypto.subtle.exportKey('jwk', par.privateKey);
+  const push = (await comPrazo(reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: publica }), 10000)).toJSON();
+  const st = sentidoDe(a.linha, a.d).stops;
+  const r = await fetch('/api/aviso', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(10000),
+    body: JSON.stringify({
+      id: a.id, bus: a.bus, linha: a.linha, n: S.porId.get(a.linha)?.n || a.linha, ponto: nomePonto(st[a.i][1]), andar: a.andar, i: a.i,
+      st: st.slice(0, a.i + 7).map(p => [p[2], p[3]]), trilha: S.trilha.get(a.bus) || [], chave: { publica: b64url(publica), privada }, push
+    })
+  });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+}
+// O servidor já avisou? O service worker deixa anotado, porque o app podia estar fechado.
+async function jaAvisado() {
+  if (!S.aviso?.servidor) return;
+  try {
+    const r = await (await caches.open('tnp-aviso')).match('/avisado');
+    if (r && await r.text() === S.aviso.id) defineAviso(null);
+  } catch {}
+}
+navigator.serviceWorker?.addEventListener('message', e => {
+  const m = e.data?.aviso;
+  if (!m || S.aviso?.id !== m.id) return;
+  defineAviso(null); toca(m.titulo, m.texto, true);
+});
 function defineAviso(a) {
+  if (!a && S.aviso) desligaServidor();
   S.aviso = a; LS.set('aviso', a);
-  if (a) telaAcesa(); else trava?.release();
+  if (a && !a.servidor) telaAcesa(); else trava?.release();
   renderStatus(); if (!$('#sheet').hidden) renderSheet();
 }
 async function alternaAviso(a) {
-  if (S.aviso?.bus === a.bus && S.aviso.i === a.i) { defineAviso(null); return; }
+  if (S.aviso?.bus === a.bus && S.aviso.i === a.i) { defineAviso(null); mostraToast('Aviso desligado.', 3000); return; }
   const s = sentidoDe(a.linha, a.d).stops[a.i];
-  defineAviso({ ...a, andar: minAPe(metrosAte(s)), visto: agora() });
+  const meu = { ...a, id: b64url(crypto.getRandomValues(new Uint8Array(12))), andar: minAPe(metrosAte(s)), visto: agora() };
+  defineAviso(meu);
   // o som só é liberado pelo navegador a partir de um toque
   try { som = som || new (window.AudioContext || window.webkitAudioContext)(); som.resume(); } catch {}
   let perm = 'denied';
   try { perm = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission; } catch {}
-  mostraToast(nb(perm === 'granted' ? 'Aviso ligado. Deixe o app aberto na tela até ele tocar.'
-    : 'Aviso ligado, mas sem notificação do celular. Deixe o app aberto na tela até ele tocar.'), 7000);
+  let ok = false;
+  if (perm === 'granted') try { await ligaServidor(meu); ok = true; } catch (e) { console.warn('aviso no servidor:', e.message); }
+  if (S.aviso?.id !== meu.id) { if (!S.aviso) desligaServidor(); return; } // desligou enquanto ligava
+  if (ok) defineAviso({ ...S.aviso, servidor: true });
+  mostraToast(nb(ok ? 'Aviso ligado. Pode fechar o app: a notificação chega na hora de sair.'
+    : perm === 'granted' ? 'Aviso ligado. Deixe o app aberto na tela até ele tocar.'
+    : 'Aviso ligado, mas as notificações estão bloqueadas. Deixe o app aberto na tela até ele tocar.'), 7000);
 }
 function checaAviso() {
   const a = S.aviso; if (!a) return;
@@ -629,17 +638,17 @@ function checaAviso() {
     LS.set('aviso', a);
     if (c.min - a.andar - FOLGA > 0) return;
     defineAviso(null);
-    toca(eu && metrosAte(s) < 100 ? `${n} está chegando` : `Saia agora para pegar o ${n}`,
-      `Chega em ~${c.min} min em ${nomePonto(s[1])}. Você leva ${a.andar} min a pé.`);
+    const [t, x] = textos.saia(n, c.min, nomePonto(s[1]), a.andar);
+    toca(eu && metrosAte(s) < 100 ? `${n} está chegando` : t, x);
   } else if (b && !semSinal(b)) {
     defineAviso(null);
-    toca(`O ${n} não vem mais ao seu ponto`, 'Ele já passou ou saiu do trajeto. Veja o próximo no app.');
+    toca(...textos.passou(n));
   } else if (agora() - a.visto > 240) {
     defineAviso(null);
-    toca(`Perdi o sinal do ${n}`, 'O aviso de saída foi desligado. Veja o próximo no app.');
+    toca(...textos.sumiu(n));
   }
 }
-function toca(titulo, texto) {
+function toca(titulo, texto, jaNotificou) {
   mostraToast(nb(`${titulo}. ${texto}`), 0);
   try { navigator.vibrate?.([400, 200, 400, 200, 400]); } catch {}
   try {
@@ -649,7 +658,7 @@ function toca(titulo, texto) {
       o.start(som.currentTime + t); o.stop(som.currentTime + t + .2);
     });
   } catch {}
-  if (window.Notification?.permission === 'granted') navigator.serviceWorker?.ready
+  if (!jaNotificou && window.Notification?.permission === 'granted') navigator.serviceWorker?.ready
     .then(r => r.showNotification(titulo, { body: texto, tag: 'saida', renotify: true, requireInteraction: true, icon: '/icon.svg', vibrate: [400, 200, 400] })).catch(() => {});
 }
 let fechaToast = null;
