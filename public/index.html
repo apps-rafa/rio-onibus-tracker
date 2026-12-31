@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<title>Tô no Ponto · ônibus do Rio ao vivo</title>
+<meta name="theme-color" content="#0f172a">
+<meta name="description" content="Veja onde estão os ônibus e BRT do Rio em tempo real, sem anúncios.">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="map"></div>
+
+<header id="top">
+  <div id="searchbox">
+    <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+    <input id="q" type="search" inputmode="search" autocomplete="off" placeholder="Buscar linha (ex.: 162, Gávea, BRT)">
+    <button id="btnSalvar" class="icon-btn" title="Salvar esta busca" hidden>
+      <svg viewBox="0 0 24 24"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></svg>
+    </button>
+  </div>
+  <div id="chips"></div>
+  <div id="sugestoes" hidden></div>
+</header>
+
+<div id="status" hidden></div>
+
+<div id="fabs">
+  <button id="btnCamadas" class="fab" title="Camadas">
+    <svg viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg>
+  </button>
+  <button id="btnLocal" class="fab" title="Minha localização">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="7.5"/></svg>
+  </button>
+</div>
+
+<div id="camadas" class="pop" hidden>
+  <label><input type="checkbox" id="optRota" checked> Trajeto</label>
+  <label><input type="checkbox" id="optPontos" checked> Pontos</label>
+  <label><input type="checkbox" id="optSemSinal"> Ônibus sem sinal</label>
+</div>
+
+<section id="sheet" hidden>
+  <div class="grab"></div>
+  <div id="sheetBody"></div>
+</section>
+
+<div id="vazio">
+  <strong>Tô no Ponto</strong>
+  <span>Busque uma ou mais linhas para ver os ônibus no mapa em tempo real.</span>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
