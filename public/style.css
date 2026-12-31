@@ -1,6 +1,6 @@
 :root{
   --bg:#ffffff; --ink:#0f172a; --muted:#64748b; --line:#e2e8f0; --accent:#0ea5e9;
-  --shadow:0 4px 18px rgba(15,23,42,.16); --r:14px;
+  --painel:0px; --base:max(var(--safe-bot),var(--painel)); --shadow:0 4px 18px rgba(15,23,42,.16); --r:14px;
   --safe-top:env(safe-area-inset-top,0px); --safe-bot:env(safe-area-inset-bottom,0px);
 }
 *{box-sizing:border-box}
@@ -18,9 +18,9 @@ svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-lin
 .icon-btn{border:0;background:none;width:40px;height:40px;border-radius:10px;display:grid;place-items:center}
 .icon-btn svg{width:22px;height:22px}
 .icon-btn.on svg{fill:#f59e0b;stroke:#f59e0b}
-#chips{position:fixed;left:6px;bottom:calc(52px + var(--safe-bot));z-index:900;display:flex;flex-direction:column-reverse;align-items:flex-start;gap:8px;max-height:min(290px,50vh);overflow-y:auto;overscroll-behavior:contain;padding:4px;scrollbar-width:none}
+#chips{position:fixed;left:6px;bottom:calc(52px + var(--base));transition:bottom .2s;z-index:900;display:flex;flex-direction:column-reverse;align-items:flex-start;gap:8px;max-height:min(290px,50vh,calc(100vh - 130px - var(--safe-top) - var(--base)));overflow-y:auto;overscroll-behavior:contain;padding:4px;scrollbar-width:none}
 #chips::-webkit-scrollbar{display:none}
-#chips:empty,body.sheet-open #chips{display:none}
+#chips:empty{display:none}
 .chip{display:flex;flex:none;border-radius:999px;background:var(--c);color:var(--t);box-shadow:var(--shadow);border:2px solid var(--c);overflow:hidden}
 .chip button{border:0;background:none;height:40px;font-weight:700;font-size:15px;touch-action:manipulation}
 .chip .liga{display:flex;align-items:center;gap:7px;padding:0 6px 0 14px;min-width:56px;white-space:nowrap}
@@ -36,16 +36,14 @@ svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-lin
 .sug .live{margin-left:auto;font-size:12px;color:#16a34a;white-space:nowrap}
 .sec{padding:10px 14px 4px;font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
 
-#status{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + var(--safe-bot));z-index:900;background:rgba(15,23,42,.88);color:#fff;font-size:12px;padding:6px 12px;border-radius:999px;white-space:nowrap}
+#status{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + var(--base));transition:bottom .2s;z-index:900;background:rgba(15,23,42,.88);color:#fff;font-size:12px;padding:6px 12px;border-radius:999px;white-space:nowrap}
 #status.warn{background:#b45309}
-body.sheet-open #status{display:none}
 
-#fabs{position:fixed;right:12px;bottom:calc(56px + var(--safe-bot));z-index:900;display:flex;flex-direction:column;gap:10px}
+#fabs{position:fixed;right:12px;bottom:calc(56px + var(--base));transition:bottom .2s;z-index:900;display:flex;flex-direction:column;gap:10px}
 .fab{width:48px;height:48px;border-radius:50%;border:0;background:var(--bg);box-shadow:var(--shadow);display:grid;place-items:center}
 .fab svg{width:22px;height:22px}
 .fab.on{color:var(--accent)}
-body.sheet-open #fabs{display:none}
-.pop{position:fixed;right:70px;bottom:calc(110px + var(--safe-bot));z-index:950;background:var(--bg);border-radius:var(--r);box-shadow:var(--shadow);padding:8px 14px;display:flex;flex-direction:column}
+.pop{position:fixed;right:70px;bottom:calc(110px + var(--base));z-index:950;background:var(--bg);border-radius:var(--r);box-shadow:var(--shadow);padding:8px 14px;display:flex;flex-direction:column}
 .pop label{padding:8px 0;font-size:15px;display:flex;gap:10px;align-items:center}
 .pop input{width:18px;height:18px;accent-color:var(--accent)}
 
@@ -66,8 +64,8 @@ body.sheet-open #fabs{display:none}
 .btn svg{width:18px;height:18px}
 .btn.pri{background:var(--ink);color:#fff}
 .btn.zap{background:#25d366;color:#fff}
-.seg{display:flex;gap:6px;margin:12px 0 4px;flex-wrap:wrap}
-.seg button{border:1px solid var(--line);background:#fff;border-radius:999px;padding:7px 12px;font-size:13px}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0 4px}
+.seg button{border:1px solid var(--line);background:#fff;border-radius:14px;padding:8px 10px;min-height:44px;font-size:14px;line-height:1.2}
 .seg button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
 .prox{list-style:none;margin:10px 0 0;padding:0}
 .prox li{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line);font-size:14px}
