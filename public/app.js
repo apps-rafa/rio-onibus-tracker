@@ -277,12 +277,12 @@ function desenhaLinha(d) {
   d.dirs.forEach(dir => {
     if (!dir.shape.length) return;
     // contorno branco por baixo + linha colorida; sentido de volta tracejado
-    const contorno = L.polyline(dir.shape, { pane: 'contornos', color: '#fff', weight: 9, opacity: .9, interactive: false });
-    const linha = L.polyline(dir.shape, { pane: 'rotas', color: cor, weight: 5, opacity: 1, dashArray: dir.d === 0 ? null : '10 9', lineCap: dir.d === 0 ? 'round' : 'butt' });
+    const contorno = L.polyline(dir.shape, { pane: 'contornos', color: '#fff', weight: 5.5, opacity: .9, interactive: false });
+    const linha = L.polyline(dir.shape, { pane: 'rotas', color: cor, weight: 3, opacity: 1, dashArray: dir.d === 0 ? null : '8 7', lineCap: dir.d === 0 ? 'round' : 'butt' });
     rota.addLayer(contorno); rota.addLayer(linha);
     porDir.push({ d: dir.d, ls: [contorno, linha] });
     dir.stops.forEach((s, i) => {
-      const m = L.circleMarker([s[2], s[3]], { pane: 'pontos', radius: 5, color: cor, weight: 3, fillColor: '#fff', fillOpacity: 1 });
+      const m = L.circleMarker([s[2], s[3]], { pane: 'pontos', radius: 4, color: cor, weight: 2, fillColor: '#fff', fillOpacity: 1 });
       m._dir = dir.d;
       m.on('click', ev => { L.DomEvent.stopPropagation(ev); abrirPonto(d.id, dir.d, i); });
       pontos.addLayer(m);
