@@ -279,9 +279,9 @@ function desenhaLinha(d) {
   const { cor } = corDe(d.id);
   d.dirs.forEach(dir => {
     if (!dir.shape.length) return;
-    // contorno branco por baixo + linha colorida; sentido de volta tracejado
+    // contorno branco por baixo + linha colorida; o tracejado da volta fica em aplicaVisibilidade
     const contorno = L.polyline(dir.shape, { pane: 'contornos', color: '#fff', weight: 5.5, opacity: .9, interactive: false });
-    const linha = L.polyline(dir.shape, { pane: 'rotas', color: cor, weight: 3, opacity: 1, dashArray: dir.d === 0 ? null : '8 7', lineCap: dir.d === 0 ? 'round' : 'butt' });
+    const linha = L.polyline(dir.shape, { pane: 'rotas', color: cor, weight: 3, opacity: 1 });
     rota.addLayer(contorno); rota.addLayer(linha);
     porDir.push({ d: dir.d, ls: [contorno, linha] });
     dir.stops.forEach((s, i) => {
@@ -300,7 +300,13 @@ function aplicaVisibilidade(id) {
   const ok = sentidoOk(id);
   if (S.opt.rota) {
     if (!map.hasLayer(c.rota)) c.rota.addTo(map);
-    c.porDir.forEach(p => { const v = ok(p.d); p.ls[0].setStyle({ opacity: v ? .9 : 0 }); p.ls[1].setStyle({ opacity: v ? 1 : 0 }); });
+    // A volta só fica tracejada para se distinguir da ida, quando as duas aparecem juntas
+    const juntos = c.porDir.filter(p => ok(p.d)).length > 1;
+    c.porDir.forEach(p => {
+      const v = ok(p.d), tracejada = juntos && p.d !== 0;
+      p.ls[0].setStyle({ opacity: v ? .9 : 0 });
+      p.ls[1].setStyle({ opacity: v ? 1 : 0, dashArray: tracejada ? '8 7' : null, lineCap: tracejada ? 'butt' : 'round' });
+    });
   } else c.rota.remove();
   atualizaPontosVisiveis();
 }
