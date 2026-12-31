@@ -59,12 +59,14 @@ svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-lin
 .cell b{display:block;font-size:16px}
 .cell span{font-size:11px;color:var(--muted)}
 .acts{display:flex;gap:8px}
-.nota + .acts{margin-top:12px}
+.sh-linha{display:flex;align-items:center;gap:12px;margin-top:12px}
+.sh-linha .sh-close{display:grid;place-items:center;padding:0;position:relative}
+.sh-linha .sh-close::after{content:'';position:absolute;inset:-6px} /* área de toque maior que o ícone */
 .btn{flex:1;border:0;border-radius:12px;padding:12px;font-weight:700;font-size:14px;background:#f1f5f9;display:flex;align-items:center;justify-content:center;gap:8px}
 .btn svg{width:18px;height:18px}
 .btn.pri{background:var(--ink);color:#fff}
 .btn.zap{background:#25d366;color:#fff}
-.seg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0 4px}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:8px;flex:1;min-width:0}
 .seg button{border:1px solid var(--line);background:#fff;border-radius:14px;padding:8px 10px;min-height:44px;font-size:14px;line-height:1.2}
 .seg button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
 .prox{list-style:none;margin:10px 0 0;padding:0}
