@@ -1,4 +1,4 @@
-// Liga o aviso de saída: o app manda o ônibus, o ponto e para onde enviar a notificação.
+// Liga o aviso de saída ou de descida: o app manda o ônibus, o ponto e para onde enviar a notificação.
 // Para desligar, o app cancela a inscrição de notificações e o envio deixa de chegar.
 import { monta } from '../lib/acompanha.js';
 import { agendar } from '../lib/fila.js';

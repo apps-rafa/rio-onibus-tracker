@@ -43,6 +43,10 @@ Dados abertos da SMTR / Prefeitura do Rio:
 Este repositório guardava a primeira versão do app, "Cadê meu busão?" (setembro de 2026).
 Ela continua no histórico do Git, no commit `fd0d99b`.
 
-## Aviso de quando sair
+## Avisos de saída e de descida
 
-O botão Avisar cria uma inscrição de notificação no celular e chama `api/aviso.js`. Uma mensagem na Vercel Queues (`aviso-saida`) acompanha o ônibus em `api/acompanha.js` e se reagenda até a hora de sair. Não há banco nem variável de ambiente: o estado viaja na mensagem e cada aviso gera a própria chave. Desligar o aviso cancela a inscrição. O cálculo fica em `public/previsao.js`, usado pelo app e pelo servidor.
+O botão Avisar cria uma inscrição de notificação no celular e chama `api/aviso.js`. Uma mensagem na Vercel Queues (`aviso-saida`) acompanha o ônibus em `api/acompanha.js` e se reagenda até a hora de sair. Não há banco nem variável de ambiente: o estado viaja na mensagem e cada aviso gera a própria chave. Desligar o aviso cancela a inscrição. O cálculo fica em `public/previsao.js`, usado pelo app e pelo servidor. O aviso de descida usa o mesmo caminho, com `tipo: 'descer'`.
+
+## Meus trajetos e alertas da linha
+
+Os pontos guardados em Para casa e Para o trabalho ficam só no aparelho. O painel da linha mostra buracos (20 min ou mais sem ônibus) e ônibus colados, calculados pela posição de cada um no trajeto.

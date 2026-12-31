@@ -1,5 +1,5 @@
 'use strict';
-/* Previsão de chegada. Usado pelo app (navegador) e pelo aviso de saída (servidor). */
+/* Previsão de chegada. Usado pelo app (navegador) e pelos avisos de saída e descida (servidor). */
 (() => {
   const SEM_SINAL = 180; // s sem atualizar = sem sinal
   const VEL_MEDIA = 15; // km/h para estimativas
@@ -40,10 +40,38 @@
     const min = m / 1000 / ritmo(trilha) * 60 - Math.max(0, agora() - b.ts) / 60;
     return { b, m, pontos: i - best, min: Math.max(1, Math.round(min)) };
   }
+  // Hora de avisar quem está dentro do ônibus e vai descer no ponto da previsão c
+  const descendo = c => c.min <= 3 || c.pontos <= 1;
+  // Buracos e ônibus colados num sentido. Ignora quem está nos terminais, onde é normal juntar.
+  // Devolve { buraco: { min, de, ate }, colados: { n, em } }; de, ate e em são índices de pontos.
+  function intervalos(bs, st) {
+    const acum = [0];
+    for (let k = 1; k < st.length; k++) acum.push(acum[k - 1] + dist(st[k - 1][2], st[k - 1][3], st[k][2], st[k][3]));
+    const total = acum[acum.length - 1], pos = [];
+    for (const b of bs) {
+      if (semSinal(b)) continue;
+      let k = 0, bd = Infinity;
+      st.forEach((s, j) => { const x = dist(b.lat, b.lon, s[2], s[3]); if (x < bd) { bd = x; k = j; } });
+      if (bd <= 800 && acum[k] > 500 && acum[k] < total - 500) pos.push({ k, m: acum[k], b });
+    }
+    pos.sort((x, y) => x.m - y.m);
+    let buraco = null, colados = null, grupo = 1;
+    for (let j = 1; j < pos.length; j++) {
+      const a = pos[j - 1], c = pos[j], min = Math.round((c.m - a.m) / 1000 / VEL_MEDIA * 60);
+      // buraco: 20 min ou mais e bem acima do espaço normal desta linha agora
+      if (pos.length >= 3 && min >= 20 && c.m - a.m >= 2 * total / pos.length && min > (buraco?.min || 0)) buraco = { min, de: a.k, ate: c.k };
+      grupo = dist(a.b.lat, a.b.lon, c.b.lat, c.b.lon) < 300 ? grupo + 1 : 1;
+      if (grupo > (colados?.n || 1)) colados = { n: grupo, em: c.k };
+    }
+    return { buraco, colados };
+  }
   const textos = {
+    desca: (n, ponto, pontos) => [`Prepare-se para descer do ${n}`, pontos <= 1 ? `O próximo ponto é ${ponto}.` : `Faltam ${pontos} pontos para ${ponto}.`],
+    passouDescida: (n, ponto) => ['Confira onde você está', `O ${n} já passou de ${ponto} ou saiu do trajeto.`],
+    sumiuDescida: n => [`Perdi o sinal do ${n}`, 'O aviso de descida foi desligado. Fique de olho no caminho.'],
     saia: (n, min, ponto, andar) => [`Saia agora para pegar o ${n}`, `Chega em ~${min} min em ${ponto}. Você leva ${andar} min a pé.`],
     passou: n => [`O ${n} não vem mais ao seu ponto`, 'Ele já passou ou saiu do trajeto. Veja o próximo no app.'],
     sumiu: n => [`Perdi o sinal do ${n}`, 'O aviso de saída foi desligado. Veja o próximo no app.']
   };
-  globalThis.Previsao = { SEM_SINAL, FOLGA, agora, semSinal, dist, anota, ritmo, chegada, textos };
+  globalThis.Previsao = { SEM_SINAL, FOLGA, agora, semSinal, dist, anota, ritmo, chegada, descendo, intervalos, textos };
 })();
