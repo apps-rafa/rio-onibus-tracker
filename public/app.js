@@ -29,7 +29,8 @@ function corDe(id) {
 
 const S = {
   linhas: [], porId: new Map(), ativas: {},
-  sel: [], dados: new Map(), dir: {},
+  // lista: linhas guardadas no aparelho (chips). sel: as que estão ligadas no mapa agora.
+  lista: [], sel: [], dados: new Map(), dir: {},
   onibus: [], obtido: 0, desatualizado: false,
   marcadores: new Map(), camadas: new Map(),
   seguir: null, selBus: null, selStop: null,
@@ -125,11 +126,11 @@ function busca(txt) {
 
 function itemLinha(l) {
   const ativos = S.ativas[l.id];
-  const na = S.sel.includes(l.id);
+  const na = S.sel.includes(l.id), guardada = S.lista.includes(l.id);
   return `<button class="sug" data-id="${esc(l.id)}">
     <span class="num" style="background:${esc(l.cor)};color:${esc(l.tc)}">${esc(l.n)}</span>
     <span><div class="nome">${esc(l.nome)}</div>${l.desc ? `<div class="sub">antiga ${esc(l.desc)}</div>` : ''}</span>
-    <span class="live">${na ? '✓ no mapa' : ativos ? '● ' + ativos + ' rodando' : ''}</span></button>`;
+    <span class="live">${na ? '✓ no mapa' : guardada ? 'na lista' : ativos ? '● ' + ativos + ' rodando' : ''}</span></button>`;
 }
 
 function renderSugestoes() {
@@ -146,7 +147,7 @@ function renderSugestoes() {
         <span><div class="nome">${esc(s.nome)}</div><div class="sub">${s.ids.map(id => esc(S.porId.get(id)?.n || id)).join(' · ')}</div></span>
         <span class="live" data-del="${i}" style="color:var(--muted)">remover</span></button>`).join('');
     }
-    const rec = S.recentes.filter(id => S.porId.has(id) && !S.sel.includes(id)).slice(0, 6);
+    const rec = S.recentes.filter(id => S.porId.has(id) && !S.lista.includes(id)).slice(0, 6);
     if (rec.length) html += '<div class="sec">Recentes</div>' + rec.map(id => itemLinha(S.porId.get(id))).join('');
   }
   box.innerHTML = html;
@@ -161,7 +162,7 @@ $('#sugestoes').addEventListener('click', e => {
   const b = e.target.closest('[data-id]');
   if (!b) return;
   const id = b.dataset.id;
-  if (S.sel.includes(id)) focarLinha(id); else adicionarLinha(id, true);
+  if (S.sel.includes(id)) enquadrarLinha(id); else mostrarLinha(id, true);
   q.value = ''; q.blur(); fecharSugestoes();
 });
 
@@ -180,61 +181,85 @@ $('#btnSalvar').addEventListener('click', () => {
 });
 
 /* ---------- seleção de linhas ---------- */
-async function adicionarLinha(id, enquadrar) {
+async function mostrarLinha(id, enquadrar) {
   if (S.sel.includes(id)) return;
+  const nova = !S.lista.includes(id);
+  if (nova) S.lista.push(id);
   S.sel.push(id);
   S.recentes = [id, ...S.recentes.filter(x => x !== id)].slice(0, 12); LS.set('recentes', S.recentes);
   renderChips(); salvaHash();
+  if (nova) $('#chips').lastElementChild?.scrollIntoView({ block: 'nearest' });
   const d = await dadosLinha(id);
-  desenhaLinha(d);
+  desenhaLinha(d); aplicaVisibilidade(id); renderOnibus();
   await atualizaGps();
-  if (enquadrar) focarLinha(id);
+  if (S.sel.includes(id) && (enquadrar || !linhaNaTela(id))) enquadrarLinha(id);
+}
+function esconderLinha(id) {
+  S.sel = S.sel.filter(x => x !== id);
+  aplicaVisibilidade(id); renderOnibus(); renderChips(); renderStatus(); salvaHash();
 }
 function removerLinha(id) {
   S.sel = S.sel.filter(x => x !== id);
-  delete cores[id];
+  S.lista = S.lista.filter(x => x !== id);
+  delete cores[id]; delete S.dir[id];
   const c = S.camadas.get(id); if (c) { c.rota.remove(); c.pontos.remove(); S.camadas.delete(id); }
   if (S.selBus && S.onibus.find(b => b.id === S.selBus)?.r === id) { S.selBus = null; S.seguir = null; fecharSheet(); }
   if (S.selStop?.linha === id) fecharSheet();
   S.onibus = S.onibus.filter(b => b.r !== id);
-  renderOnibus(); renderChips(); salvaHash();
+  renderOnibus(); renderChips(); renderStatus(); salvaHash();
 }
 async function definirSelecao(ids, enquadrar) {
-  for (const id of [...S.sel]) if (!ids.includes(id)) removerLinha(id);
-  for (const id of ids) if (!S.sel.includes(id)) { S.sel.push(id); renderChips(); desenhaLinha(await dadosLinha(id)); }
-  salvaHash(); await atualizaGps();
+  for (const id of [...S.sel]) if (!ids.includes(id)) esconderLinha(id);
+  for (const id of ids) {
+    if (!S.lista.includes(id)) S.lista.push(id);
+    if (!S.sel.includes(id)) S.sel.push(id);
+  }
+  renderChips(); salvaHash();
+  await Promise.all(ids.map(async id => { desenhaLinha(await dadosLinha(id)); aplicaVisibilidade(id); }));
+  await atualizaGps();
   if (enquadrar) enquadrarTudo();
 }
-function focarLinha(id) {
+function limitesLinha(id) {
+  const c = S.camadas.get(id), ls = c ? c.rota.getLayers() : [];
+  if (ls.length) return L.featureGroup(ls).getBounds();
+  const bs = S.onibus.filter(b => b.r === id).map(b => [b.lat, b.lon]);
+  return bs.length ? L.latLngBounds(bs) : null;
+}
+function linhaNaTela(id) { const b = limitesLinha(id); return !b || map.getBounds().intersects(b); }
+function enquadrarLinha(id) {
   const c = S.camadas.get(id);
   const bounds = c && c.rota.getLayers().length ? L.featureGroup(c.rota.getLayers()).getBounds() : null;
   const bs = S.onibus.filter(b => b.r === id).map(b => [b.lat, b.lon]);
   if (bounds && bounds.isValid()) map.fitBounds(bounds, { padding: [30, 30], paddingTopLeft: [20, 130], paddingBottomRight: [20, 200] });
   else if (bs.length) map.fitBounds(bs, { padding: [40, 40], paddingTopLeft: [20, 130], paddingBottomRight: [20, 200], maxZoom: 15 });
-  abrirLinha(id);
 }
 function enquadrarTudo() {
   const ls = [];
-  S.camadas.forEach(c => c.rota.eachLayer(l => ls.push(l)));
+  S.camadas.forEach((c, id) => { if (S.sel.includes(id)) c.rota.eachLayer(l => ls.push(l)); });
   if (ls.length) map.fitBounds(L.featureGroup(ls).getBounds(), { padding: [30, 30], paddingTopLeft: [20, 130], paddingBottomRight: [20, 200] });
 }
 
 function renderChips() {
-  $('#chips').innerHTML = S.sel.map(id => {
+  // O primeiro da lista fica embaixo; o CSS empilha os demais para cima
+  $('#chips').innerHTML = S.lista.map(id => {
     const l = { ...(S.porId.get(id) || { n: id }), ...corDe(id) };
+    const on = S.sel.includes(id);
     const n = S.onibus.filter(b => b.r === id && visivel(b)).length;
-    return `<button class="chip" data-chip="${esc(id)}" style="background:${esc(l.cor)};color:${esc(l.tc)}">${esc(l.n)}
-      <span class="cnt">${n}</span><span class="x" data-x="${esc(id)}">✕</span></button>`;
+    return `<div class="chip${on ? '' : ' off'}" style="--c:${esc(l.cor)};--t:${esc(l.tc)}">
+      <button class="liga" data-chip="${esc(id)}" aria-pressed="${on}" aria-label="Linha ${esc(l.n)}">${esc(l.n)}${on ? `<span class="cnt">${n}</span>` : ''}</button>
+      <button class="mais" data-mais="${esc(id)}" aria-label="Detalhes da linha ${esc(l.n)}">⋮</button></div>`;
   }).join('');
   const salvo = S.salvas.some(s => [...s.ids].sort().join(',') === [...S.sel].sort().join(','));
   $('#btnSalvar').hidden = !S.sel.length;
   $('#btnSalvar').classList.toggle('on', salvo);
 }
 $('#chips').addEventListener('click', e => {
-  const x = e.target.closest('[data-x]');
-  if (x) { removerLinha(x.dataset.x); return; }
+  const m = e.target.closest('[data-mais]');
+  if (m) { const id = m.dataset.mais; if (S.sel.includes(id)) enquadrarLinha(id); else mostrarLinha(id, true); abrirLinha(id); return; }
   const c = e.target.closest('[data-chip]');
-  if (c) focarLinha(c.dataset.chip);
+  if (!c) return;
+  const id = c.dataset.chip;
+  if (S.sel.includes(id)) esconderLinha(id); else mostrarLinha(id);
 });
 
 /* ---------- trajeto e pontos ---------- */
@@ -261,6 +286,7 @@ function desenhaLinha(d) {
 }
 function aplicaVisibilidade(id) {
   const c = S.camadas.get(id); if (!c) return;
+  if (!S.sel.includes(id)) { c.rota.remove(); c.pontos.remove(); return; }
   const ok = sentidoOk(id);
   if (S.opt.rota) {
     if (!map.hasLayer(c.rota)) c.rota.addTo(map);
@@ -271,7 +297,7 @@ function aplicaVisibilidade(id) {
 function atualizaPontosVisiveis() {
   const z = map.getZoom();
   S.camadas.forEach((c, id) => {
-    const show = S.opt.pontos && z >= 14;
+    const show = S.opt.pontos && z >= 14 && S.sel.includes(id);
     if (show && !map.hasLayer(c.pontos)) c.pontos.addTo(map);
     if (!show && map.hasLayer(c.pontos)) c.pontos.remove();
     if (show) {
@@ -283,24 +309,35 @@ function atualizaPontosVisiveis() {
 function sentidoOk(id) { const f = S.dir[id]; return d => f == null || d == null || d === f; }
 
 /* ---------- GPS ---------- */
-let timer = null, carregando = false;
+let timer = null, carregando = null, ultimo = LS.get('ultimo', {});
 async function atualizaGps() {
-  if (!S.sel.length || carregando) { renderStatus(); return; }
-  carregando = true;
-  const ids = [...S.sel].sort().join(',');
-  try {
-    const r = await fetch('/api/gps?r=' + encodeURIComponent(ids));
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    const j = await r.json();
-    S.onibus = j.veiculos; S.obtido = j.obtido; S.desatualizado = j.desatualizado; S.offline = false;
-    LS.set('ultimo:' + ids, { veiculos: j.veiculos, obtido: j.obtido });
-  } catch {
-    const c = LS.get('ultimo:' + ids, null);
-    if (c) { S.onibus = c.veiculos; S.obtido = c.obtido; }
-    S.offline = true;
-  } finally { carregando = false; }
+  // Se uma linha for ligada durante uma busca, espera a busca terminar e pede de novo
+  while (carregando) await carregando;
+  if (!S.sel.length) { renderStatus(); return; }
+  carregando = buscaGps([...S.sel].sort());
+  try { await carregando; } finally { carregando = null; }
   renderOnibus(); renderChips(); renderStatus();
   if (!$('#sheet').hidden) renderSheet();
+}
+async function buscaGps(ids) {
+  try {
+    const grupos = []; // a API aceita até 20 linhas por pedido
+    for (let i = 0; i < ids.length; i += 20) grupos.push(ids.slice(i, i + 20));
+    const rs = await Promise.all(grupos.map(async g => {
+      const r = await fetch('/api/gps?r=' + encodeURIComponent(g.join(',')));
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }));
+    S.onibus = rs.flatMap(j => j.veiculos); S.obtido = Math.min(...rs.map(j => j.obtido));
+    S.desatualizado = rs.some(j => j.desatualizado); S.offline = false;
+    for (const id of ids) ultimo[id] = { veiculos: S.onibus.filter(b => b.r === id), obtido: S.obtido };
+    for (const id of Object.keys(ultimo)) if (!S.lista.includes(id)) delete ultimo[id];
+    LS.set('ultimo', ultimo);
+  } catch {
+    const cs = ids.map(id => ultimo[id]).filter(Boolean);
+    if (cs.length) { S.onibus = cs.flatMap(c => c.veiculos); S.obtido = Math.min(...cs.map(c => c.obtido)); }
+    S.offline = true;
+  }
 }
 function agenda() {
   clearInterval(timer);
@@ -427,7 +464,8 @@ function renderSheet() {
           <button data-dir="" class="${f == null ? 'on' : ''}">Ambos</button>
           ${dd.dirs.map(x => `<button data-dir="${x.d}" class="${f === x.d ? 'on' : ''}">→ ${esc(x.h)} (${ns(x.d)})</button>`).join('')}
         </div>` : '<p class="sh-sub" style="margin-top:10px">Esta linha aparece no GPS mas ainda não tem itinerário publicado pela prefeitura.</p>'}
-        <p class="nota">Toque num ponto do trajeto para ver os próximos ônibus. Toque num ônibus para ver detalhes e seguir.</p>`;
+        <p class="nota">Toque num ponto do trajeto para ver os próximos ônibus. Toque num ônibus para ver detalhes e seguir.</p>
+        <div class="acts"><button class="btn" data-a="remover">Remover da lista</button></div>`;
     }
   }
   if (!html) { fecharSheet(); return; }
@@ -440,9 +478,10 @@ $('#sheet').addEventListener('click', e => {
   if (dbtn) {
     const id = S.selLinha; const v = dbtn.dataset.dir;
     if (v === '') delete S.dir[id]; else S.dir[id] = +v;
-    aplicaVisibilidade(id); renderOnibus(); renderChips(); renderStatus(); renderSheet(); return;
+    aplicaVisibilidade(id); renderOnibus(); renderChips(); renderStatus(); renderSheet(); salvaEstado(); return;
   }
   if (a === 'fechar') fecharSheet();
+  if (a === 'remover') { const id = S.selLinha; fecharSheet(); removerLinha(id); }
   if (a === 'seguir') {
     S.seguir = S.seguir === S.selBus ? null : S.selBus;
     if (S.seguir) { const b = S.onibus.find(x => x.id === S.seguir); if (b) map.setView([b.lat, b.lon], Math.max(map.getZoom(), 16)); }
@@ -505,8 +544,19 @@ $('#btnLocal').addEventListener('click', () => {
   }, () => { $('#btnLocal').classList.remove('on'); watch = null; alert('Não consegui pegar sua localização.'); }, { enableHighAccuracy: true });
 });
 
+/* ---------- lista guardada no aparelho ---------- */
+function salvaEstado() { LS.set('estado', { lista: S.lista, sel: S.sel, dir: S.dir, cores }); }
+function leEstado() {
+  const e = LS.get('estado', null);
+  if (e) { S.lista = e.lista || []; S.dir = e.dir || {}; Object.assign(cores, e.cores); }
+  // versões antigas guardavam um registro por combinação de linhas e enchiam o armazenamento
+  try { Object.keys(localStorage).filter(k => k.startsWith('tnp.ultimo:')).forEach(k => localStorage.removeItem(k)); } catch {}
+  return (e?.sel || []).filter(id => S.lista.includes(id));
+}
+
 /* ---------- link compartilhável ---------- */
 function salvaHash() {
+  salvaEstado();
   const p = new URLSearchParams();
   if (S.sel.length) p.set('l', S.sel.join(','));
   if (S.selBus) p.set('b', S.selBus);
@@ -521,12 +571,15 @@ function leHash() {
 /* ---------- início ---------- */
 (async function init() {
   await carregaLinhas();
-  const h = leHash();
+  const h = leHash(), ligadas = leEstado();
   carregaAtivas();
-  if (h.l.length) {
-    await definirSelecao(h.l, !h.b);
+  // Um link compartilhado manda no que aparece; sem link, volta como estava
+  const abrir = h.l.length ? h.l : ligadas;
+  if (abrir.length) {
+    await definirSelecao(abrir, !h.b);
     if (h.b) { abrirBus(h.b); S.seguir = h.b; const b = S.onibus.find(x => x.id === h.b); if (b) map.setView([b.lat, b.lon], 16); renderSheet(); }
   }
   renderChips(); renderStatus(); agenda();
+  navigator.storage?.persist?.().catch(() => {});
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 })();
