@@ -30,10 +30,10 @@ const S = {
   lista: [], sel: [], dados: new Map(), dir: {},
   onibus: [], obtido: 0, desatualizado: false,
   marcadores: new Map(), camadas: new Map(),
-  seguir: null, selBus: null, selStop: null,
+  seguir: null, vista: null, selBus: null, selStop: null, // vista: como o mapa estava antes de seguir
   opt: LS.get('opt', { rota: true, pontos: true, semSinal: false }),
   trilha: new Map(), aviso: null, // aviso de quando sair: { bus, linha, d, i, andar, visto }
-  salvas: LS.get('salvas', []), recentes: LS.get('recentes', [])
+  recentes: LS.get('recentes', [])
 };
 
 /* ---------- mapa ---------- */
@@ -151,12 +151,6 @@ function renderSugestoes() {
     const r = busca(t);
     html = r.length ? r.map(itemLinha).join('') : '<div class="sec">Nenhuma linha encontrada</div>';
   } else {
-    if (S.salvas.length) {
-      html += '<div class="sec">Buscas salvas</div>' + S.salvas.map((s, i) => `<button class="sug" data-salva="${i}">
-        <span class="num" style="background:#f59e0b;color:#fff">★</span>
-        <span><div class="nome">${esc(s.nome)}</div><div class="sub">${s.ids.map(id => esc(S.porId.get(id)?.n || id)).join(' · ')}</div></span>
-        <span class="live" data-del="${i}" style="color:var(--muted)">remover</span></button>`).join('');
-    }
     const rec = S.recentes.filter(id => S.porId.has(id) && !S.lista.includes(id)).slice(0, 6);
     if (rec.length) html += '<div class="sec">Recentes</div>' + rec.map(id => itemLinha(S.porId.get(id))).join('');
   }
@@ -165,29 +159,11 @@ function renderSugestoes() {
 }
 
 $('#sugestoes').addEventListener('click', e => {
-  const del = e.target.closest('[data-del]');
-  if (del) { e.stopPropagation(); S.salvas.splice(+del.dataset.del, 1); LS.set('salvas', S.salvas); renderSugestoes(); return; }
-  const s = e.target.closest('[data-salva]');
-  if (s) { definirSelecao(S.salvas[+s.dataset.salva].ids, true); q.value = ''; q.blur(); fecharSugestoes(); return; }
   const b = e.target.closest('[data-id]');
   if (!b) return;
   const id = b.dataset.id;
   if (S.sel.includes(id)) focar(() => enquadrarLinha(id)); else mostrarLinha(id, true);
   q.value = ''; q.blur(); fecharSugestoes();
-});
-
-$('#btnSalvar').addEventListener('click', () => {
-  if (!S.sel.length) return;
-  const chave = [...S.sel].sort().join(',');
-  const i = S.salvas.findIndex(s => [...s.ids].sort().join(',') === chave);
-  if (i >= 0) { S.salvas.splice(i, 1); }
-  else {
-    const sug = S.sel.map(id => S.porId.get(id)?.n || id).join(' + ');
-    const nome = prompt('Nome para esta busca:', sug);
-    if (nome === null) return;
-    S.salvas.unshift({ nome: nome.trim() || sug, ids: [...S.sel] });
-  }
-  LS.set('salvas', S.salvas); renderChips();
 });
 
 /* ---------- seleção de linhas ---------- */
@@ -283,9 +259,6 @@ function renderChips() {
       <button class="liga" data-chip="${esc(id)}" aria-pressed="${on}" aria-label="Linha ${esc(l.n)}">${esc(l.n)}${on ? `<span class="cnt">${n}</span>` : ''}</button>
       <button class="mais" data-mais="${esc(id)}" aria-label="Detalhes da linha ${esc(l.n)}">⋮</button></div>`;
   }).join('');
-  const salvo = S.salvas.some(s => [...s.ids].sort().join(',') === [...S.sel].sort().join(','));
-  $('#btnSalvar').hidden = !S.sel.length;
-  $('#btnSalvar').classList.toggle('on', salvo);
 }
 $('#chips').addEventListener('click', e => {
   const m = e.target.closest('[data-mais]');
@@ -476,8 +449,6 @@ function renderSheet() {
         </div>
         <div class="acts">
           <button class="btn ${seg ? '' : 'pri'}" data-a="seguir">${seg ? 'Parar de seguir' : 'Seguir no mapa'}</button>
-          <button class="btn zap" data-a="share">
-            <svg viewBox="0 0 24 24"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7M16 6l-4-4-4 4M12 2v13"/></svg>Compartilhar</button>
         </div>`;
     }
   } else if (S.selStop) {
@@ -532,11 +503,19 @@ $('#sheet').addEventListener('click', e => {
   if (a === 'fechar') fecharSheet();
   if (a === 'remover') { const id = S.selLinha; fecharSheet(); removerLinha(id); }
   if (a === 'seguir') {
-    S.seguir = S.seguir === S.selBus ? null : S.selBus;
-    if (S.seguir) { const b = S.onibus.find(x => x.id === S.seguir); if (b) map.setView([b.lat, b.lon], Math.max(map.getZoom(), 16)); }
+    if (S.seguir === S.selBus) {
+      S.seguir = null;
+      // Sem vista guardada (abriu já seguindo), volta para a pessoa
+      if (S.vista) map.setView(S.vista.centro, S.vista.zoom); else focar(() => {});
+      S.vista = null;
+    } else {
+      if (!S.seguir) S.vista = { centro: map.getCenter(), zoom: map.getZoom() };
+      S.seguir = S.selBus;
+      const b = S.onibus.find(x => x.id === S.seguir);
+      if (b) map.setView([b.lat, b.lon], Math.max(map.getZoom(), 16));
+    }
     renderSheet();
   }
-  if (a === 'share') compartilhar();
 });
 
 function guardaTrilha() {
@@ -702,16 +681,6 @@ function mostraToast(t, ms) {
 $('#toast').addEventListener('click', () => { $('#toast').hidden = true; });
 $('#status').addEventListener('click', () => { if (S.aviso && S.onibus.some(b => b.id === S.aviso.bus)) abrirBus(S.aviso.bus); });
 
-async function compartilhar() {
-  const b = S.onibus.find(x => x.id === S.selBus); if (!b) return;
-  const l = S.porId.get(b.r) || { n: '?' };
-  const h = headsign(b.r, b.d);
-  const link = `${location.origin}/#l=${encodeURIComponent(b.r)}&b=${encodeURIComponent(b.id)}`;
-  const txt = `Ônibus ${l.n}${h ? ' sentido ' + h : ''} (${b.id}) está aqui agora: https://maps.google.com/?q=${b.lat},${b.lon}\nAcompanhe ao vivo: ${link}`;
-  if (navigator.share) { try { await navigator.share({ text: txt }); return; } catch {} }
-  window.open('https://wa.me/?text=' + encodeURIComponent(txt), '_blank');
-}
-
 /* ---------- camadas e localização ---------- */
 $('#btnCamadas').addEventListener('click', e => { e.stopPropagation(); $('#camadas').hidden = !$('#camadas').hidden; });
 $('#optRota').checked = S.opt.rota; $('#optPontos').checked = S.opt.pontos; $('#optSemSinal').checked = S.opt.semSinal;
@@ -767,7 +736,7 @@ function leEstado() {
   return (e?.sel || []).filter(id => S.lista.includes(id));
 }
 
-/* ---------- link compartilhável ---------- */
+/* ---------- estado no endereço ---------- */
 function salvaHash() {
   salvaEstado();
   const p = new URLSearchParams();
@@ -789,7 +758,7 @@ function leHash() {
   carregaAtivas(); ligaLocal(false);
   const av = LS.get('aviso', null); // o app foi fechado com um aviso ligado há pouco
   if (av && agora() - av.visto < 1800) { try { await dadosLinha(av.linha); S.aviso = av; telaAcesa(); atualizaGps(); } catch {} } else LS.set('aviso', null);
-  // Um link compartilhado manda no que aparece; sem link, volta como estava
+  // Um link com linhas ou ônibus manda no que aparece; sem link, volta como estava
   if (abrir.length) {
     await definirSelecao(abrir, !h.b);
     if (h.b) { abrirBus(h.b); S.seguir = h.b; const b = S.onibus.find(x => x.id === h.b); if (b) map.setView([b.lat, b.lon], 16); renderSheet(); }
