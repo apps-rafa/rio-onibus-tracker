@@ -57,6 +57,18 @@ map.on('zoomend', atualizaPontosVisiveis);
 map.on('dragstart', () => { if (S.seguir) { S.seguir = null; renderSheet(); } });
 map.on('click', () => { if (!$('#sheet').hidden) fecharSheet(); fecharSugestoes(); $('#camadas').hidden = true; });
 
+// No iPhone, o app instalado às vezes recebe uma tela mais baixa que a real e sobra uma faixa vazia embaixo.
+// Mede a faixa e estica o mapa e o painel até o fim da tela.
+function medeFalta() {
+  const f = screen.height - $('#regua').getBoundingClientRect().bottom;
+  const falta = navigator.standalone && innerHeight > innerWidth && f > 0 && f <= 80 ? f : 0;
+  document.documentElement.style.setProperty('--falta', falta + 'px');
+  map.invalidateSize({ animate: false });
+}
+medeFalta();
+addEventListener('resize', medeFalta);
+addEventListener('pageshow', medeFalta);
+
 /* ---------- dados ---------- */
 async function carregaLinhas() {
   try {
@@ -160,7 +172,7 @@ $('#sugestoes').addEventListener('click', e => {
   const b = e.target.closest('[data-id]');
   if (!b) return;
   const id = b.dataset.id;
-  if (S.sel.includes(id)) enquadrarLinha(id); else mostrarLinha(id, true);
+  if (S.sel.includes(id)) focar(() => enquadrarLinha(id)); else mostrarLinha(id, true);
   q.value = ''; q.blur(); fecharSugestoes();
 });
 
@@ -190,8 +202,9 @@ async function mostrarLinha(id, enquadrar) {
   const d = await dadosLinha(id);
   desenhaLinha(d); aplicaVisibilidade(id); renderOnibus();
   if (S.selLinha === id) renderSheet();
+  if (enquadrar && eu) focar();
   await atualizaGps();
-  if (S.sel.includes(id) && (enquadrar || !linhaNaTela(id))) enquadrarLinha(id);
+  if (S.sel.includes(id) && !eu && (enquadrar || !linhaNaTela(id))) focar(() => enquadrarLinha(id));
 }
 function esconderLinha(id) {
   S.sel = S.sel.filter(x => x !== id);
@@ -218,7 +231,26 @@ async function definirSelecao(ids, enquadrar) {
   renderChips(); salvaHash();
   await Promise.all(ids.map(async id => { desenhaLinha(await dadosLinha(id)); aplicaVisibilidade(id); }));
   await atualizaGps();
-  if (enquadrar) enquadrarTudo();
+  if (enquadrar) focar(enquadrarTudo);
+}
+// O foco do mapa é sempre a pessoa. O trajeto inteiro só é enquadrado quando não há localização.
+let semLocal = false, plano = null, esperaLocal = null;
+function focar(reserva) {
+  clearTimeout(esperaLocal); plano = null;
+  if (eu) { centraEu(map.getZoom() < 14 ? 15 : map.getZoom()); return; }
+  if (watch == null || semLocal) { reserva(); return; }
+  plano = reserva; // a localização ainda está chegando: espera um pouco antes de desistir
+  esperaLocal = setTimeout(desisteLocal, 5000);
+}
+function desisteLocal() {
+  clearTimeout(esperaLocal); semLocal = true;
+  const f = plano; plano = null; f?.();
+}
+// Centraliza na parte livre do mapa, entre a busca e o painel
+function centraEu(zoom) {
+  const topo = $('#searchbox').getBoundingClientRect().bottom, painel = $('#sheet').offsetHeight;
+  const p = map.project(eu.getLatLng(), zoom).add([0, (painel - topo) / 2]);
+  map.setView(map.unproject(p, zoom), zoom);
 }
 function limitesLinha(id) {
   const c = S.camadas.get(id), ls = c ? c.rota.getLayers() : [];
@@ -257,7 +289,7 @@ function renderChips() {
 }
 $('#chips').addEventListener('click', e => {
   const m = e.target.closest('[data-mais]');
-  if (m) { const id = m.dataset.mais; abrirLinha(id); if (S.sel.includes(id)) enquadrarLinha(id); else mostrarLinha(id, true); return; }
+  if (m) { const id = m.dataset.mais; abrirLinha(id); if (S.sel.includes(id)) focar(() => enquadrarLinha(id)); else mostrarLinha(id, true); return; }
   const c = e.target.closest('[data-chip]');
   if (!c) return;
   const id = c.dataset.chip;
@@ -700,10 +732,13 @@ function ligaLocal(peloBotao) {
     if (!eu) eu = L.marker(ll, { icon: L.divIcon({ className: '', html: '<div class="me"></div>', iconSize: [16, 16], iconAnchor: [8, 8] }), interactive: false, zIndexOffset: 2000 }).addTo(map);
     else eu.setLatLng(ll);
     $('#btnLocal').classList.add('on');
-    if (primeira && (peloBotao || !S.sel.length)) map.setView(ll, peloBotao ? 16 : 15);
+    clearTimeout(esperaLocal); plano = null; semLocal = false;
     if (primeira && !$('#sheet').hidden) renderSheet();
+    // quem abriu o link de um ônibus continua vendo o ônibus
+    if (primeira && (peloBotao || !(S.seguir || S.selBus || leHash().b))) centraEu(peloBotao ? 16 : 15);
     primeira = false;
   }, e => {
+    if (!eu) desisteLocal();
     // Sem sinal por um instante: continua tentando. Só desiste se a permissão foi negada.
     if (e.code === e.PERMISSION_DENIED) {
       navigator.geolocation.clearWatch(watch); watch = null;
@@ -717,7 +752,7 @@ function ligaLocal(peloBotao) {
   }, { enableHighAccuracy: true });
 }
 $('#btnLocal').addEventListener('click', () => {
-  if (eu) { map.setView(eu.getLatLng(), Math.max(map.getZoom(), 16)); return; }
+  if (eu) { centraEu(Math.max(map.getZoom(), 16)); return; }
   if (watch != null) { navigator.geolocation.clearWatch(watch); watch = null; }
   ligaLocal(true);
 });
