@@ -465,11 +465,11 @@ function renderSheet() {
       html = `<div class="sh-head"><span class="badge" style="background:${esc(l.cor)};color:${esc(l.tc)}">${esc(l.n)}</span>
         <div><div class="sh-title">${esc(l.nome)}</div><div class="sh-sub">${ns(null)} ônibus rodando${l.desc ? ' · antiga ' + esc(l.desc) : ''}</div></div>
         <button class="sh-close" data-a="fechar">✕</button></div>
-        ${dd?.dirs?.length > 1 ? `<div class="seg">
+        <div class="sh-linha">${dd?.dirs?.length > 1 ? `<div class="seg">
           ${dd.dirs.map(x => { const on = f == null || f === x.d; return `<button data-dir="${x.d}" class="${on ? 'on' : ''}" aria-pressed="${on}">${esc(nb('→ ' + x.h))}\u00a0(${ns(x.d)})</button>`; }).join('')}
-        </div>` : dd?.dirs?.length ? `<p class="sh-sub" style="margin-top:10px">${esc(nb('→ ' + dd.dirs[0].h))}</p>` : !dd ? '' : '<p class="sh-sub" style="margin-top:10px">Esta linha aparece no GPS mas ainda não tem itinerário publicado pela prefeitura.</p>'}
-        <p class="nota">${nb('Toque num ponto do trajeto para ver os próximos ônibus. Toque num ônibus para ver detalhes e seguir.')}</p>
-        <div class="acts"><button class="btn" data-a="remover">Remover da lista</button></div>`;
+        </div>` : dd?.dirs?.length ? `<p class="sh-sub">${esc(nb('→ ' + dd.dirs[0].h))}</p>` : !dd ? '' : `<p class="sh-sub">${nb('Esta linha aparece no GPS, mas ainda não tem itinerário publicado pela prefeitura.')}</p>`}
+          <button class="sh-close" data-a="remover" aria-label="Remover a linha ${esc(l.n)} da lista" title="Remover da lista"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg></button></div>
+        <p class="nota">${nb('Toque num ponto ou num ônibus para ver detalhes.')}</p>`;
     }
   }
   if (!html) { fecharSheet(); return; }
