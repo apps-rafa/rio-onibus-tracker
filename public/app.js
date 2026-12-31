@@ -37,6 +37,7 @@ const S = {
   marcadores: new Map(), camadas: new Map(),
   seguir: null, selBus: null, selStop: null,
   opt: LS.get('opt', { rota: true, pontos: true, semSinal: false }),
+  trilha: new Map(), aviso: null, // aviso de quando sair: { bus, linha, d, i, andar, visto }
   salvas: LS.get('salvas', []), recentes: LS.get('recentes', [])
 };
 
@@ -207,6 +208,7 @@ function removerLinha(id) {
   S.sel = S.sel.filter(x => x !== id);
   S.lista = S.lista.filter(x => x !== id);
   delete cores[id]; delete S.dir[id];
+  if (S.aviso?.linha === id) defineAviso(null);
   const c = S.camadas.get(id); if (c) { c.rota.remove(); c.pontos.remove(); S.camadas.delete(id); }
   if (linhaDoPainel() === id) fecharSheet();
   S.onibus = S.onibus.filter(b => b.r !== id);
@@ -318,9 +320,11 @@ let timer = null, carregando = null, ultimo = LS.get('ultimo', {});
 async function atualizaGps() {
   // Se uma linha for ligada durante uma busca, espera a busca terminar e pede de novo
   while (carregando) await carregando;
-  if (!S.sel.length) { renderStatus(); return; }
-  carregando = buscaGps([...S.sel].sort());
+  const ids = [...new Set([...S.sel, ...(S.aviso ? [S.aviso.linha] : [])])].sort();
+  if (!ids.length) { renderStatus(); return; }
+  carregando = buscaGps(ids);
   try { await carregando; } finally { carregando = null; }
+  guardaTrilha(); checaAviso();
   renderOnibus(); renderChips(); renderStatus();
   if (!$('#sheet').hidden) renderSheet();
 }
@@ -346,7 +350,7 @@ async function buscaGps(ids) {
 }
 function agenda() {
   clearInterval(timer);
-  timer = setInterval(() => { if (!document.hidden) atualizaGps(); }, INTERVALO);
+  timer = setInterval(() => { if (!document.hidden || S.aviso) atualizaGps(); }, INTERVALO);
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) atualizaGps(); });
 
@@ -397,6 +401,13 @@ function renderOnibus() {
 }
 function renderStatus() {
   const el = $('#status');
+  el.classList.toggle('aviso', !!S.aviso);
+  if (S.aviso) {
+    const a = S.aviso, st = sentidoDe(a.linha, a.d)?.stops, b = S.onibus.find(x => x.id === a.bus), c = st && b && chegada(b, st, a.i);
+    el.hidden = false; el.classList.remove('warn');
+    el.textContent = `${S.porId.get(a.linha)?.n || ''} · ${c ? `sair em ~${Math.max(0, c.min - a.andar - FOLGA)} min` : 'procurando o sinal do ônibus'}`;
+    return;
+  }
   if (!S.sel.length) { el.hidden = true; return; }
   const n = S.onibus.filter(b => S.sel.includes(b.r) && visivel(b)).length;
   el.hidden = false;
@@ -432,6 +443,7 @@ function renderSheet() {
       html = `<div class="sh-head"><span class="badge" style="background:${esc(l.cor)};color:${esc(l.tc)}">${esc(l.n)}</span>
         <div><div class="sh-title">${h ? 'Sentido ' + esc(h) : esc(l.nome)}</div><div class="sh-sub">Ônibus ${esc(b.id)}${semSinal(b) ? ' · sem sinal' : ''}</div></div>
         <button class="sh-close" data-a="fechar">✕</button></div>
+        ${htmlTempo(b.r, b.d, b)}
         <div class="grid">
           <div class="cell"><b>${b.v == null ? '—' : b.v + ' km/h'}</b><span>velocidade</span></div>
           <div class="cell"><b>${idade(b.ts)}</b><span>último sinal</span></div>
@@ -455,7 +467,7 @@ function renderSheet() {
         <button class="sh-close" data-a="fechar">✕</button></div>
         ${prox.length ? `<ul class="prox">${prox.map(p => `<li><span>Ônibus ${esc(p.b.id)}</span><span style="color:var(--muted)">${p.pontos} ${p.pontos === 1 ? 'ponto' : 'pontos'} · ${(p.m / 1000).toFixed(1)} km</span><span class="min">~${p.min} min</span></li>`).join('')}</ul>`
           : '<p class="sh-sub" style="margin-top:12px">Nenhum ônibus desta linha vindo para este ponto agora.</p>'}
-        <p class="nota">Estimativa pela distância no trajeto, a ${VEL_MEDIA} km/h em média. A prefeitura não publica previsão oficial de chegada.</p>`;
+        <p class="nota">${nb('Estimativa pela distância no trajeto e pelo ritmo do ônibus. A prefeitura não publica previsão oficial.')}</p>`;
     }
   } else if (S.selLinha) {
     const id = S.selLinha, dd = S.dados.get(id), l0 = S.porId.get(id) || dd, l = l0 && { ...l0, ...corDe(id) };
@@ -469,6 +481,7 @@ function renderSheet() {
           ${dd.dirs.map(x => { const on = f == null || f === x.d; return `<button data-dir="${x.d}" class="${on ? 'on' : ''}" aria-pressed="${on}">${esc(nb('→ ' + x.h))}\u00a0(${ns(x.d)})</button>`; }).join('')}
         </div>` : dd?.dirs?.length ? `<p class="sh-sub">${esc(nb('→ ' + dd.dirs[0].h))}</p>` : !dd ? '' : `<p class="sh-sub">${nb('Esta linha aparece no GPS, mas ainda não tem itinerário publicado pela prefeitura.')}</p>`}
           <button class="sh-close" data-a="remover" aria-label="Remover a linha ${esc(l.n)} da lista" title="Remover da lista"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg></button></div>
+        ${(dd?.dirs || []).filter(x => f == null || f === x.d).map(x => htmlTempo(id, x.d, null, dd.dirs.length > 1)).join('')}
         <p class="nota">${nb('Toque num ponto ou num ônibus para ver detalhes.')}</p>`;
     }
   }
@@ -481,6 +494,8 @@ function ajustaPainel() { document.documentElement.style.setProperty('--painel',
 new ResizeObserver(ajustaPainel).observe($('#sheet')); // giro da tela e quebras de texto
 $('#sheet').addEventListener('click', e => {
   const a = e.target.closest('[data-a]')?.dataset.a;
+  const av = e.target.closest('[data-aviso]');
+  if (av) { alternaAviso(JSON.parse(av.dataset.aviso)); return; }
   const dbtn = e.target.closest('[data-dir]');
   if (dbtn) {
     // Cada sentido liga e desliga sozinho. Sem S.dir, os dois estão ligados.
@@ -499,25 +514,152 @@ $('#sheet').addEventListener('click', e => {
   if (a === 'share') compartilhar();
 });
 
-function proximos(linha, d, i) {
-  const dir = S.dados.get(linha).dirs.find(x => x.d === d);
-  const st = dir.stops;
-  const acum = [0];
-  for (let k = 1; k < st.length; k++) acum[k] = acum[k - 1] + dist(st[k - 1][2], st[k - 1][3], st[k][2], st[k][3]);
-  const out = [];
+// Ritmo do ônibus: média entre o que ele andou nos últimos minutos e a velocidade padrão
+function guardaTrilha() {
   for (const b of S.onibus) {
-    if (b.r !== linha || (b.d != null && b.d !== d) || semSinal(b)) continue;
-    // ponto mais próximo do ônibus, só entre os anteriores ao ponto escolhido
-    let best = -1, bd = Infinity;
-    for (let k = 0; k <= i; k++) { const dd = dist(b.lat, b.lon, st[k][2], st[k][3]); if (dd < bd) { bd = dd; best = k; } }
-    if (best < 0 || bd > 800) continue;
-    // se o ônibus já passou do ponto (está mais perto do seguinte), ignora
-    if (best === i && i + 1 < st.length && dist(b.lat, b.lon, st[i + 1][2], st[i + 1][3]) < dist(st[i][2], st[i][3], st[i + 1][2], st[i + 1][3])) continue;
-    const m = acum[i] - acum[best] + bd;
-    out.push({ b, m, pontos: i - best, min: Math.max(1, Math.round(m / 1000 / VEL_MEDIA * 60)) });
+    if (!b.ts) continue;
+    const t = S.trilha.get(b.id) || [];
+    if (!t.length || b.ts > t[t.length - 1].ts) t.push({ ts: b.ts, lat: b.lat, lon: b.lon });
+    while (t.length && b.ts - t[0].ts > 600) t.shift();
+    S.trilha.set(b.id, t);
   }
-  return out.sort((a, b) => a.m - b.m).slice(0, 5);
 }
+function ritmo(b) {
+  const t = S.trilha.get(b.id) || [];
+  const seg = t.length > 1 ? t[t.length - 1].ts - t[0].ts : 0;
+  if (seg < 120) return VEL_MEDIA;
+  let m = 0;
+  for (let k = 1; k < t.length; k++) { const x = dist(t[k - 1].lat, t[k - 1].lon, t[k].lat, t[k].lon); if (x > 20) m += x; }
+  return (Math.min(45, Math.max(5, m / seg * 3.6)) + VEL_MEDIA) / 2;
+}
+// Distância e tempo do ônibus até o ponto i. null se já passou, está sem sinal ou fora do trajeto.
+function chegada(b, st, i) {
+  if (semSinal(b)) return null;
+  let best = -1, bd = Infinity;
+  for (let k = 0; k <= i; k++) { const x = dist(b.lat, b.lon, st[k][2], st[k][3]); if (x < bd) { bd = x; best = k; } }
+  if (best < 0 || bd > 800) return null;
+  // mais perto de um dos pontos seguintes = já passou
+  if (best === i) for (let k = i + 1; k < st.length && k <= i + 6; k++) if (dist(b.lat, b.lon, st[k][2], st[k][3]) < bd) return null;
+  if (best === i && i + 1 < st.length && dist(b.lat, b.lon, st[i + 1][2], st[i + 1][3]) < dist(st[i][2], st[i][3], st[i + 1][2], st[i + 1][3])) return null;
+  let m = bd;
+  for (let k = best + 1; k <= i; k++) m += dist(st[k - 1][2], st[k - 1][3], st[k][2], st[k][3]);
+  const min = m / 1000 / ritmo(b) * 60 - Math.max(0, agora() - b.ts) / 60;
+  return { b, m, pontos: i - best, min: Math.max(1, Math.round(min)) };
+}
+function proximos(linha, d, i) {
+  const st = S.dados.get(linha).dirs.find(x => x.d === d).stops;
+  return S.onibus.filter(b => b.r === linha && (b.d == null || b.d === d))
+    .map(b => chegada(b, st, i)).filter(Boolean).sort((a, b) => a.min - b.min).slice(0, 5);
+}
+
+/* ---------- ponto mais perto e aviso de saída ---------- */
+const FOLGA = 3; // min de sobra no ponto
+const LONGE = 3000; // m: além disso, não faz sentido ir a pé
+const nomePonto = s => String(s || '').replace(/^BRS[^:]*:\s*/, '');
+const metrosAte = s => { const p = eu.getLatLng(); return dist(p.lat, p.lng, s[2], s[3]); };
+const minAPe = m => Math.max(1, Math.ceil(m * 1.3 / 75)); // ruas dão voltas; 4,5 km/h
+function sentidoDe(linha, d) {
+  const ds = S.dados.get(linha)?.dirs || [];
+  return ds.find(x => x.d === d) || (d == null && ds.length === 1 ? ds[0] : null);
+}
+// Tempo até o ponto mais perto de mim: de um ônibus (b) ou do próximo da linha
+function estimativa(linha, d, b) {
+  const dir = sentidoDe(linha, d);
+  if (!eu || !dir?.stops.length) return null;
+  const st = dir.stops, a = S.aviso;
+  if (a && a.linha === linha && a.d === dir.d && !b) b = S.onibus.find(x => x.id === a.bus);
+  const ps = st.map((s, i) => ({ i, m: metrosAte(s) })).sort((x, y) => x.m - y.m);
+  // pontos quase tão perto também servem (linha circular ou ônibus que acabou de passar)
+  let cand = ps.filter(p => p.m <= ps[0].m + 150);
+  if (a && b && a.bus === b.id) cand = ps.filter(p => p.i === a.i);
+  for (const p of cand) {
+    const c = b ? chegada(b, st, p.i) : proximos(linha, dir.d, p.i)[0];
+    if (c) return { ...c, i: p.i, d: dir.d, nome: nomePonto(st[p.i][1]), longe: p.m, andar: minAPe(p.m) };
+  }
+  return { nada: true, nome: nomePonto(st[ps[0].i][1]), longe: ps[0].m, andar: minAPe(ps[0].m) };
+}
+const SINO = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/></svg>';
+function htmlTempo(linha, d, b, comSentido) {
+  const e = estimativa(linha, d, b);
+  if (!e) return '';
+  const pre = comSentido ? '→ ' + sentidoDe(linha, d).h + ' · ' : '';
+  const km = (e.longe / 1000).toFixed(1).replace('.', ',') + ' km';
+  const perto = e.longe > LONGE ? `ponto mais perto, a ${km} de você` : `ponto mais perto · ${e.andar} min a pé`;
+  if (e.nada) return `<div class="eta"><b>—</b><div><div>${esc(nb(pre + e.nome))}</div><small>${esc(nb((b ? 'já passou do ' : 'nenhum ônibus vindo ao ') + 'ponto mais perto'))}</small></div></div>`;
+  const on = S.aviso?.bus === e.b.id && S.aviso.i === e.i, folga = e.min - e.andar - FOLGA;
+  const info = on ? `sair em ~${Math.max(0, folga)} min`
+    : e.longe <= LONGE && folga <= 0 ? `${e.andar} min a pé · ${e.min >= e.andar ? 'saia agora' : 'não dá tempo a pé'}` : perto;
+  const botao = on || (e.longe <= LONGE && folga > 0)
+    ? `<button class="avisar${on ? ' on' : ''}" data-aviso="${esc(JSON.stringify({ bus: e.b.id, linha, d: e.d, i: e.i }))}" aria-pressed="${on}" aria-label="Avisar quando eu devo sair">${SINO}${on ? 'Avisando' : 'Avisar'}</button>` : '';
+  return `<div class="eta"><b>~${e.min} min</b><div><div>${esc(nb(pre + e.nome))}</div><small>${esc(nb(info))}</small></div>${botao}</div>`;
+}
+
+let trava = null, som = null;
+async function telaAcesa() {
+  // Com a tela apagada o celular pausa o app, então ela fica acesa enquanto o aviso estiver ligado
+  if (!S.aviso || document.hidden || trava || !navigator.wakeLock) return;
+  try { trava = await navigator.wakeLock.request('screen'); trava.addEventListener('release', () => { trava = null; }); } catch {}
+  if (!S.aviso) trava?.release();
+}
+document.addEventListener('visibilitychange', telaAcesa);
+function defineAviso(a) {
+  S.aviso = a; LS.set('aviso', a);
+  if (a) telaAcesa(); else trava?.release();
+  renderStatus(); if (!$('#sheet').hidden) renderSheet();
+}
+async function alternaAviso(a) {
+  if (S.aviso?.bus === a.bus && S.aviso.i === a.i) { defineAviso(null); return; }
+  const s = sentidoDe(a.linha, a.d).stops[a.i];
+  defineAviso({ ...a, andar: minAPe(metrosAte(s)), visto: agora() });
+  // o som só é liberado pelo navegador a partir de um toque
+  try { som = som || new (window.AudioContext || window.webkitAudioContext)(); som.resume(); } catch {}
+  let perm = 'denied';
+  try { perm = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission; } catch {}
+  mostraToast(nb(perm === 'granted' ? 'Aviso ligado. Deixe o app aberto na tela até ele tocar.'
+    : 'Aviso ligado, mas sem notificação do celular. Deixe o app aberto na tela até ele tocar.'), 7000);
+}
+function checaAviso() {
+  const a = S.aviso; if (!a) return;
+  const st = sentidoDe(a.linha, a.d)?.stops, s = st?.[a.i]; if (!s) return;
+  const n = S.porId.get(a.linha)?.n || '', b = S.onibus.find(x => x.id === a.bus);
+  const c = b && chegada(b, st, a.i);
+  if (c) {
+    a.visto = agora();
+    if (eu) a.andar = minAPe(metrosAte(s));
+    LS.set('aviso', a);
+    if (c.min - a.andar - FOLGA > 0) return;
+    defineAviso(null);
+    toca(eu && metrosAte(s) < 100 ? `${n} está chegando` : `Saia agora para pegar o ${n}`,
+      `Chega em ~${c.min} min em ${nomePonto(s[1])}. Você leva ${a.andar} min a pé.`);
+  } else if (b && !semSinal(b)) {
+    defineAviso(null);
+    toca(`O ${n} não vem mais ao seu ponto`, 'Ele já passou ou saiu do trajeto. Veja o próximo no app.');
+  } else if (agora() - a.visto > 240) {
+    defineAviso(null);
+    toca(`Perdi o sinal do ${n}`, 'O aviso de saída foi desligado. Veja o próximo no app.');
+  }
+}
+function toca(titulo, texto) {
+  mostraToast(nb(`${titulo}. ${texto}`), 0);
+  try { navigator.vibrate?.([400, 200, 400, 200, 400]); } catch {}
+  try {
+    [0, .35, .7].forEach(t => {
+      const o = som.createOscillator(), g = som.createGain();
+      o.frequency.value = 880; g.gain.value = .25; o.connect(g).connect(som.destination);
+      o.start(som.currentTime + t); o.stop(som.currentTime + t + .2);
+    });
+  } catch {}
+  if (window.Notification?.permission === 'granted') navigator.serviceWorker?.ready
+    .then(r => r.showNotification(titulo, { body: texto, tag: 'saida', renotify: true, requireInteraction: true, icon: '/icon.svg', vibrate: [400, 200, 400] })).catch(() => {});
+}
+let fechaToast = null;
+function mostraToast(t, ms) {
+  clearTimeout(fechaToast);
+  $('#toast').textContent = t; $('#toast').hidden = false;
+  if (ms) fechaToast = setTimeout(() => { $('#toast').hidden = true; }, ms);
+}
+$('#toast').addEventListener('click', () => { $('#toast').hidden = true; });
+$('#status').addEventListener('click', () => { if (S.aviso && S.onibus.some(b => b.id === S.aviso.bus)) abrirBus(S.aviso.bus); });
 
 async function compartilhar() {
   const b = S.onibus.find(x => x.id === S.selBus); if (!b) return;
@@ -550,6 +692,7 @@ function ligaLocal(peloBotao) {
     else eu.setLatLng(ll);
     $('#btnLocal').classList.add('on');
     if (primeira && (peloBotao || !S.sel.length)) map.setView(ll, peloBotao ? 16 : 15);
+    if (primeira && !$('#sheet').hidden) renderSheet();
     primeira = false;
   }, e => {
     // Sem sinal por um instante: continua tentando. Só desiste se a permissão foi negada.
@@ -600,6 +743,8 @@ function leHash() {
   const h = leHash(), ligadas = leEstado();
   const abrir = h.l.length ? h.l : ligadas;
   carregaAtivas(); ligaLocal(false);
+  const av = LS.get('aviso', null); // o app foi fechado com um aviso ligado há pouco
+  if (av && agora() - av.visto < 1800) { try { await dadosLinha(av.linha); S.aviso = av; telaAcesa(); atualizaGps(); } catch {} } else LS.set('aviso', null);
   // Um link compartilhado manda no que aparece; sem link, volta como estava
   if (abrir.length) {
     await definirSelecao(abrir, !h.b);
