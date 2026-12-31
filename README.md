@@ -17,6 +17,8 @@ Publicado em: **https://rio-onibus-tracker.vercel.app**
 `public/data/` não vai para o Git: é gerada a cada build. Para atualizar linhas
 e trajetos, basta publicar de novo.
 
+A Vercel publica sozinha tudo o que entra na `main` deste repositório.
+
 ## Rodar localmente
 
 Requer Node.js 20 ou mais novo.
